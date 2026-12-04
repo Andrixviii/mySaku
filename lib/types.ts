@@ -45,6 +45,11 @@ export type AppData = {
   categories: Category[];
   transactions: Transaction[];
   budgets: Budget[];
+  /**
+   * Perubahan saldo dari seluruh transaksi (pemasukan - pengeluaran) per dompet.
+   * Dihitung di SQLite karena daftar transaksi hanya memuat beberapa bulan terakhir.
+   */
+  balanceDeltas: { wallet_id: string; delta: number }[];
 };
 
 export const WALLET_TYPE_LABEL: Record<WalletType, string> = {

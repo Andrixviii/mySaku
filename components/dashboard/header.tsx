@@ -51,18 +51,16 @@ function ThemeToggle() {
 
 export function Header({
   month,
-  ready,
   onMonthChange,
   onAdd,
   onOpenSettings,
 }: {
   month: string;
-  ready: boolean;
   onMonthChange: (m: string) => void;
   onAdd: () => void;
   onOpenSettings: () => void;
 }) {
-  const isCurrent = !ready || month === currentMonth();
+  const isCurrent = month === currentMonth();
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-bg">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-4 sm:px-6">
@@ -81,7 +79,7 @@ export function Header({
             className="min-w-32 text-center text-sm font-bold sm:min-w-40 sm:text-base"
             aria-live="polite"
           >
-            {ready ? formatMonth(month) : "\u00a0"}
+            {formatMonth(month)}
           </p>
           <button
             type="button"

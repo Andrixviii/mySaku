@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { addTransaction, updateTransaction } from "@/lib/actions";
 import { formatNumber, parseAmount } from "@/lib/format";
-import { actions } from "@/lib/store";
 import type { AppData, Transaction, TxType } from "@/lib/types";
 import { btnPrimary, btnQuiet, field, label } from "./ui";
 
@@ -14,12 +14,15 @@ export function TransactionForm({
   defaultDate,
   onDone,
   onOpenWallets,
+  onSaved,
 }: {
   data: AppData;
   editing: Transaction | null;
   defaultDate: string;
   onDone: () => void;
   onOpenWallets: () => void;
+  /** Dipanggil setelah server menyimpan, agar data terbaru dimuat */
+  onSaved: () => void;
 }) {
   const [type, setType] = useState<TxType>(editing?.type ?? "EXPENSE");
   const [amount, setAmount] = useState(editing ? formatNumber(editing.amount) : "");
@@ -30,6 +33,9 @@ export function TransactionForm({
   const [date, setDate] = useState(editing?.date ?? defaultDate);
   const [note, setNote] = useState(editing?.note ?? "");
   const [errors, setErrors] = useState<Errors>({});
+  const [submitting, setSubmitting] = useState(false);
+  /** Pesan dari server bila aksi ditolak, mis. kategori sudah diarsipkan */
+  const [serverError, setServerError] = useState("");
 
   const categories = data.categories.filter(
     (c) => c.type === type && (!c.isArchived || c.id === editing?.categoryId),
@@ -49,7 +55,7 @@ export function TransactionForm({
     );
   }
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     const next: Errors = {};
     const value = parseAmount(amount);
@@ -68,8 +74,16 @@ export function TransactionForm({
       date,
       note: note.trim(),
     };
-    if (editing) actions.updateTransaction(editing.id, payload);
-    else actions.addTransaction(payload);
+
+    // Validasi akhir ada di server; form hanya menutup bila server menerima.
+    setServerError("");
+    setSubmitting(true);
+    const res = editing
+      ? await updateTransaction(editing.id, payload)
+      : await addTransaction(payload);
+    setSubmitting(false);
+    if (!res.ok) return setServerError(res.error);
+    onSaved();
     onDone();
   }
 
@@ -217,11 +231,17 @@ export function TransactionForm({
         </div>
       </div>
 
+      {serverError && (
+        <p role="alert" className="text-sm font-medium text-expense">
+          {serverError}
+        </p>
+      )}
+
       <div className="flex gap-2 pt-2">
         <button type="button" onClick={onDone} className={`${btnQuiet} flex-1`}>
           Batal
         </button>
-        <button type="submit" className={`${btnPrimary} flex-1`}>
+        <button type="submit" disabled={submitting} className={`${btnPrimary} flex-1`}>
           {editing ? "Simpan perubahan" : "Simpan"}
         </button>
       </div>

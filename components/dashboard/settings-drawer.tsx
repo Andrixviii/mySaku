@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { walletBalance } from "@/lib/calc";
-import { exportBackupJson, exportMonthCsv } from "@/lib/export";
+import { useRouter } from "next/navigation";
+import { backupJson, importBackup, toCsv } from "@/lib/actions";
 import { formatMonth, formatNumber, formatRupiah, parseAmount } from "@/lib/format";
-import { actions } from "@/lib/store";
+import { useBalanceDelta, useStore } from "@/lib/store";
 import {
   WALLET_TYPE_LABEL,
   type AppData,
@@ -24,6 +24,8 @@ const TABS: { id: SettingsTab; name: string }[] = [
 ];
 
 function WalletsTab({ data }: { data: AppData }) {
+  const { actions } = useStore();
+  const balanceOf = useBalanceDelta();
   const [editing, setEditing] = useState<Wallet | "new" | null>(
     data.wallets.length === 0 ? "new" : null,
   );
@@ -38,7 +40,7 @@ function WalletsTab({ data }: { data: AppData }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{w.name}</p>
                 <p className="num text-xs text-muted">
-                  {WALLET_TYPE_LABEL[w.type]} · {formatRupiah(walletBalance(w, data.transactions))}
+                  {WALLET_TYPE_LABEL[w.type]} · {formatRupiah(w.initialBalance + balanceOf(w.id))}
                 </p>
               </div>
               <button
@@ -56,12 +58,13 @@ function WalletsTab({ data }: { data: AppData }) {
                 type="button"
                 className={`${iconBtn} hover:text-expense`}
                 aria-label={`Hapus dompet ${w.name}`}
-                onClick={() => {
-                  if (!actions.deleteWallet(w.id)) {
-                    setError(
-                      `Dompet ${w.name} masih punya transaksi, jadi belum bisa dihapus. Pindahkan atau hapus transaksinya dulu.`,
-                    );
-                  } else setError("");
+                onClick={async () => {
+                  const ok = await actions.deleteWallet(w.id);
+                  setError(
+                    ok
+                      ? ""
+                      : `Dompet ${w.name} masih punya transaksi, jadi belum bisa dihapus. Pindahkan atau hapus transaksinya dulu.`,
+                  );
                 }}
               >
                 <Icon name="trash" size={16} />
@@ -109,17 +112,23 @@ function WalletForm({
     wallet?.initialBalance ? formatNumber(wallet.initialBalance) : "",
   );
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const { actions } = useStore();
 
   return (
     <form
       noValidate
       className="space-y-3 rounded-md border border-line bg-sunk p-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (!name.trim()) return setError("Isi nama dompet.");
         const payload = { name: name.trim(), type, initialBalance: parseAmount(balance) };
-        if (wallet) actions.updateWallet(wallet.id, payload);
-        else actions.addWallet(payload);
+        setSubmitting(true);
+        const res = wallet
+          ? await actions.updateWallet(wallet.id, payload)
+          : await actions.addWallet(payload);
+        setSubmitting(false);
+        if (!res.ok) return setError(res.error);
         onDone();
       }}
     >
@@ -177,7 +186,7 @@ function WalletForm({
             Batal
           </button>
         )}
-        <button type="submit" className={`${btnPrimary} flex-1`}>
+        <button type="submit" disabled={submitting} className={`${btnPrimary} flex-1`}>
           Simpan
         </button>
       </div>
@@ -186,6 +195,7 @@ function WalletForm({
 }
 
 function CategoriesTab({ data }: { data: AppData }) {
+  const { actions } = useStore();
   const [name, setName] = useState("");
   const [type, setType] = useState<TxType>("EXPENSE");
   const [error, setError] = useState("");
@@ -276,13 +286,14 @@ function CategoriesTab({ data }: { data: AppData }) {
       <form
         noValidate
         className="space-y-3 rounded-md border border-line bg-sunk p-4"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
           const n = name.trim();
           if (!n) return setError("Isi nama kategori.");
           if (data.categories.some((c) => c.type === type && c.name.toLowerCase() === n.toLowerCase()))
             return setError("Kategori dengan nama itu sudah ada.");
-          actions.addCategory(n, type);
+          const ok = await actions.addCategory(n, type);
+          if (!ok) return setError("Kategori gagal disimpan. Coba lagi.");
           setName("");
           setError("");
         }}
@@ -328,8 +339,37 @@ function CategoriesTab({ data }: { data: AppData }) {
   );
 }
 
-function DataTab({ data, month }: { data: AppData; month: string }) {
+function DataTab({ month }: { month: string }) {
+  const router = useRouter();
   const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const [importing, setImporting] = useState(false);
+
+  function download(filename: string, mime: string, content: string) {
+    const url = URL.createObjectURL(new Blob([content], { type: mime }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function onRestore(file: File) {
+    setError("");
+    setMsg("");
+    setImporting(true);
+    try {
+      const result = await importBackup(JSON.parse(await file.text()));
+      if (!result.ok) return setError(result.error);
+      setMsg("Data dari berkas cadangan berhasil dipulihkan.");
+      router.refresh();
+    } catch {
+      setError("Berkas cadangan tidak bisa dibaca.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <section className="rounded-md border border-line p-4">
@@ -341,8 +381,12 @@ function DataTab({ data, month }: { data: AppData; month: string }) {
           type="button"
           className={`${btnQuiet} mt-3`}
           onClick={() => {
-            const { count, label } = exportMonthCsv(data, month);
-            setMsg(`${count} transaksi ${label} diunduh.`);
+            download(
+              `kasbulan-${month}.csv`,
+              "text/csv;charset=utf-8",
+              `Tanggal,Tipe,Kategori,Dompet,Jumlah (Rp),Catatan\n${toCsv(month)}`,
+            );
+            setMsg(`Transaksi ${formatMonth(month)} diunduh.`);
           }}
         >
           <Icon name="download" size={16} />
@@ -354,18 +398,47 @@ function DataTab({ data, month }: { data: AppData; month: string }) {
         <p className="mt-1 text-sm text-muted">
           Seluruh data: dompet, kategori, transaksi, dan anggaran. Simpan berkala di tempat aman.
         </p>
-        <button
-          type="button"
-          className={`${btnQuiet} mt-3`}
-          onClick={() => {
-            exportBackupJson(data);
-            setMsg("Cadangan seluruh data diunduh.");
-          }}
-        >
-          <Icon name="download" size={16} />
-          Unduh cadangan
-        </button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={btnQuiet}
+            onClick={async () => {
+              download(
+                `kasbulan-cadangan-${new Date().toISOString().slice(0, 10)}.json`,
+                "application/json",
+                await backupJson(),
+              );
+              setMsg("Cadangan seluruh data diunduh.");
+            }}
+          >
+            <Icon name="download" size={16} />
+            Unduh cadangan
+          </button>
+          <label className={`${btnQuiet} cursor-pointer`}>
+            <Icon name="download" size={16} />
+            {importing ? "Memulihkan…" : "Pulihkan cadangan"}
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="sr-only"
+              disabled={importing}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) onRestore(file);
+              }}
+            />
+          </label>
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          Memulihkan cadangan mengganti seluruh data yang ada sekarang.
+        </p>
       </section>
+      {error && (
+        <p role="alert" className="min-h-5 text-sm font-medium text-expense">
+          {error}
+        </p>
+      )}
       <p role="status" className="min-h-5 text-sm font-medium text-income">
         {msg}
       </p>
@@ -409,7 +482,7 @@ export function SettingsDrawer({
       <div role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`}>
         {tab === "wallets" && <WalletsTab data={data} />}
         {tab === "categories" && <CategoriesTab data={data} />}
-        {tab === "data" && <DataTab data={data} month={data.month} />}
+        {tab === "data" && <DataTab month={data.month} />}
       </div>
     </Dialog>
   );

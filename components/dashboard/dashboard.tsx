@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { expenseByCategory, monthlySummary, trendSeries } from "@/lib/calc";
 import { formatDayLong, formatRupiah, todayJakarta } from "@/lib/format";
-import { actions, useAppData, useReady } from "@/lib/store";
+import { useStore } from "@/lib/store";
 import type { Transaction } from "@/lib/types";
 import { BudgetPanel } from "./budget-panel";
 import { CategoryDonut } from "./category-donut";
@@ -18,8 +19,8 @@ import { WalletPanel } from "./wallet-panel";
 import { Dialog, btnDanger, btnQuiet } from "./ui";
 
 export function Dashboard() {
-  const data = useAppData();
-  const ready = useReady();
+  const data = useStore();
+  const router = useRouter();
   const month = data.month;
 
   const [formOpen, setFormOpen] = useState(false);
@@ -33,7 +34,7 @@ export function Dashboard() {
   const summary = monthlySummary(data, month);
   const slices = expenseByCategory(data, month);
   const spentByCategory = new Map(slices.map((s) => [s.categoryId, s.amount]));
-  const series = ready ? trendSeries(data, month) : [];
+  const series = trendSeries(data, month);
 
   // Tanggal hari ini dibaca saat klik, bukan saat render (menghindari prerender yang membeku).
   function openAdd() {
@@ -49,7 +50,7 @@ export function Dashboard() {
   }
   function changeMonth(m: string) {
     setCategoryFilter("");
-    actions.setMonth(m);
+    data.actions.setMonth(m);
   }
 
   const deletingCat = deleting
@@ -60,62 +61,53 @@ export function Dashboard() {
     <>
       <Header
         month={month}
-        ready={ready}
         onMonthChange={changeMonth}
         onAdd={openAdd}
         onOpenSettings={() => openSettings("wallets")}
       />
 
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 pt-5 pb-28 sm:space-y-5 sm:px-6 sm:pt-6">
-        {!ready ? (
-          <p className="py-24 text-center text-sm text-muted" role="status">
-            Memuat data bulan ini
-          </p>
-        ) : (
-          <>
-            <Summary
-              month={month}
-              income={summary.income}
-              expense={summary.expense}
-              remaining={summary.remaining}
-              totalBalance={summary.totalBalance}
-              walletCount={data.wallets.length}
-            />
+        <Summary
+          month={month}
+          income={summary.income}
+          expense={summary.expense}
+          remaining={summary.remaining}
+          totalBalance={summary.totalBalance}
+          walletCount={data.wallets.length}
+        />
 
-            <div className="grid gap-4 sm:gap-5 lg:grid-cols-[5fr_6fr]">
-              <CategoryDonut
-                slices={slices}
-                activeId={categoryFilter || null}
-                onSelect={(id) => setCategoryFilter(id ?? "")}
-              />
-              <BudgetPanel
-                data={data}
-                month={month}
-                spentByCategory={spentByCategory}
-                activeId={categoryFilter || null}
-              />
-            </div>
+        <div className="grid gap-4 sm:gap-5 lg:grid-cols-[5fr_6fr]">
+          <CategoryDonut
+            slices={slices}
+            activeId={categoryFilter || null}
+            onSelect={(id) => setCategoryFilter(id ?? "")}
+          />
+          <BudgetPanel
+            data={data}
+            month={month}
+            spentByCategory={spentByCategory}
+            activeId={categoryFilter || null}
+          />
+        </div>
 
-            <div className="grid gap-4 sm:gap-5 lg:grid-cols-[3fr_2fr]">
-              <TrendChart series={series} />
-              <WalletPanel data={data} onManage={() => openSettings("wallets")} />
-            </div>
+        <div className="grid gap-4 sm:gap-5 lg:grid-cols-[3fr_2fr]">
+          <TrendChart series={series} />
+          <WalletPanel data={data} onManage={() => openSettings("wallets")} />
+        </div>
 
-            <TransactionTable
-              data={data}
-              month={month}
-              categoryId={categoryFilter}
-              onCategoryChange={setCategoryFilter}
-              onAdd={openAdd}
-              onEdit={(t) => {
-                setEditing(t);
-                setFormOpen(true);
-              }}
-              onDelete={setDeleting}
-              onOpenWallets={() => openSettings("wallets")}
-            />
-          </>
-        )}
+        <TransactionTable
+          data={data}
+          month={month}
+          categoryId={categoryFilter}
+          onCategoryChange={setCategoryFilter}
+          onAdd={openAdd}
+          onEdit={(t) => {
+            setEditing(t);
+            setFormOpen(true);
+          }}
+          onDelete={setDeleting}
+          onOpenWallets={() => openSettings("wallets")}
+        />
       </main>
 
       <button
@@ -137,6 +129,7 @@ export function Dashboard() {
           editing={editing}
           defaultDate={formDate}
           onDone={() => setFormOpen(false)}
+          onSaved={() => router.refresh()}
           onOpenWallets={() => openSettings("wallets")}
         />
       </Dialog>
@@ -173,7 +166,7 @@ export function Dashboard() {
                 type="button"
                 className={`${btnDanger} flex-1`}
                 onClick={() => {
-                  actions.deleteTransaction(deleting.id);
+                  data.actions.deleteTransaction(deleting.id);
                   setDeleting(null);
                 }}
               >

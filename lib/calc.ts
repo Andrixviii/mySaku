@@ -9,22 +9,21 @@ export function sumBy(txs: Transaction[], type: Transaction["type"]): number {
   return txs.reduce((s, t) => (t.type === type ? s + t.amount : s), 0);
 }
 
-/** Saldo dompet = saldo awal + pemasukan - pengeluaran */
-export function walletBalance(wallet: Wallet, txs: Transaction[]): number {
-  return txs.reduce((s, t) => {
-    if (t.walletId !== wallet.id) return s;
-    return t.type === "INCOME" ? s + t.amount : s - t.amount;
-  }, wallet.initialBalance);
+/**
+ * Saldo dompet = saldo awal + pemasukan - pengeluaran seluruh riwayat.
+ * Daftar transaksi di AppData hanya beberapa bulan terakhir, jadi totalnya
+ * memakai balanceDeltas yang dihitung SQLite.
+ */
+export function walletBalance(data: AppData, wallet: Wallet): number {
+  const delta = data.balanceDeltas.find((b) => b.wallet_id === wallet.id)?.delta ?? 0;
+  return wallet.initialBalance + delta;
 }
 
 export function monthlySummary(data: AppData, month: string) {
   const monthTxs = txInMonth(data.transactions, month);
   const income = sumBy(monthTxs, "INCOME");
   const expense = sumBy(monthTxs, "EXPENSE");
-  const totalBalance = data.wallets.reduce(
-    (s, w) => s + walletBalance(w, data.transactions),
-    0,
-  );
+  const totalBalance = data.wallets.reduce((s, w) => s + walletBalance(data, w), 0);
   return { income, expense, remaining: income - expense, totalBalance, monthTxs };
 }
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { budgetStatus, type BudgetLevel } from "@/lib/calc";
 import { formatNumber, formatRupiah, parseAmount } from "@/lib/format";
-import { actions } from "@/lib/store";
+import { useStore } from "@/lib/store";
 import type { AppData } from "@/lib/types";
 import { Icon } from "./icons";
 import { Card, EmptyState, field } from "./ui";
@@ -69,6 +69,7 @@ export function BudgetPanel({
   activeId: string | null;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const { actions } = useStore();
   const categories = data.categories.filter(
     (c) => c.type === "EXPENSE" && (!c.isArchived || spentByCategory.has(c.id)),
   );

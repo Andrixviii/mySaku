@@ -1,5 +1,5 @@
-import { walletBalance } from "@/lib/calc";
 import { formatRupiah } from "@/lib/format";
+import { useBalanceDelta } from "@/lib/store";
 import { WALLET_TYPE_LABEL, type AppData } from "@/lib/types";
 import { Card, EmptyState, btnQuiet } from "./ui";
 
@@ -10,6 +10,7 @@ export function WalletPanel({
   data: AppData;
   onManage: () => void;
 }) {
+  const balanceOf = useBalanceDelta();
   return (
     <Card
       title="Dompet"
@@ -41,7 +42,7 @@ export function WalletPanel({
                 <p className="text-xs text-muted">{WALLET_TYPE_LABEL[w.type]}</p>
               </div>
               <p className="num text-sm font-bold">
-                {formatRupiah(walletBalance(w, data.transactions))}
+                {formatRupiah(w.initialBalance + balanceOf(w.id))}
               </p>
             </li>
           ))}
